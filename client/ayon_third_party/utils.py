@@ -22,17 +22,15 @@ from ayon_api import TransferProgress
 from ayon_core.lib import Logger, CacheItem, get_addons_resources_dir
 
 from .version import __version__
-from .constants import ADDON_NAME
+from .constants import ADDON_NAME, TOOL_ARGS, NOT_SET
 
 if typing.TYPE_CHECKING:
     from .typing import (
-        OIIOToolName,
-        FFmpegToolname,
         ToolDownloadInfo,
     )
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-NOT_SET = type("NOT_SET", (), {"__bool__": lambda: False})()
+
 IMPLEMENTED_ARCHIVE_FORMATS = {
     ".zip", ".tar", ".tgz", ".tar.gz", ".tar.xz", ".tar.bz2"
 }
@@ -43,29 +41,6 @@ DOWNLOAD_WAIT_TRESHOLD_TIME = 20
 EXTRACT_WAIT_TRESHOLD_TIME = 20
 
 log = Logger.get_logger(__name__)
-
-
-class _OIIOArgs:
-    download_needed = None
-    downloaded_root = NOT_SET
-    tools = {
-        "oiiotool": NOT_SET,
-        "maketx": NOT_SET,
-        "iv": NOT_SET,
-        "iinfo": NOT_SET,
-        "igrep": NOT_SET,
-        "idiff": NOT_SET,
-        "iconvert": NOT_SET,
-    }
-
-
-class _FFmpegArgs:
-    download_needed = None
-    downloaded_root = NOT_SET
-    tools = {
-        "ffmpeg": NOT_SET,
-        "ffprobe": NOT_SET,
-    }
 
 
 class _ThirdPartyCache:
@@ -194,7 +169,7 @@ def extract_archive_file(
     """Extract archived file to a directory.
 
     Args:
-        archive_file (str): Path to a archive file.
+        archive_file (str): Path to an archive file.
         dst_folder (Optional[str]): Directory where content will be extracted.
             By default, same folder where archive file is.
 
@@ -315,34 +290,23 @@ def _check_args_returncode(args: list[str]) -> bool:
     return proc.returncode == 0
 
 
-def validate_ffmpeg_args(args: list[str]) -> bool:
-    """Validate ffmpeg arguments.
+def validate_tool_args(tool_name, args: list[str], tool_args=None) -> bool:
+    """Validate tool arguments.
 
     Args:
-        args (list[str]): ffmpeg arguments.
+        tool_name
+        args (list[str]): tool arguments.
+        tool_args
 
     Returns:
         bool: True if arguments are valid.
 
     """
+    if tool_args is None:
+        tool_args = TOOL_ARGS
     if not args:
         return False
-    return _check_args_returncode(args + ["-version"])
-
-
-def validate_oiio_args(args: list[str]) -> bool:
-    """Validate oiio arguments.
-
-    Args:
-        args (list[str]): oiio arguments.
-
-    Returns:
-        bool: True if arguments are valid.
-
-    """
-    if not args:
-        return False
-    return _check_args_returncode(args + ["--help"])
+    return _check_args_returncode(args + tool_args[tool_name]['arg'])
 
 
 def _get_resources_dir(*args) -> str:
@@ -399,32 +363,27 @@ def _get_tool_resource_dir(
     return _get_resources_dir(f"{tool_name}_{platform_name}_{checksum}")
 
 
-def get_downloaded_ffmpeg_root(
-    server_files_info: Optional[dict[str, Any]] = None
+def get_downloaded_tool_root(tool,
+    server_files_info: Optional[dict[str, Any]] = None, tool_args=None
 ) -> Optional[str]:
-    if _FFmpegArgs.downloaded_root is NOT_SET:
-        _FFmpegArgs.downloaded_root = _get_tool_resource_dir(
-            "ffmpeg", server_files_info
+    if tool_args is None:
+        tool_args = TOOL_ARGS
+    if tool_args[tool]['downloaded_root'] is NOT_SET:
+        tool_args[tool]['downloaded_root'] = _get_tool_resource_dir(
+            tool, server_files_info
         )
-    return _FFmpegArgs.downloaded_root
+    return tool_args[tool]['downloaded_root']
 
 
-def get_downloaded_oiio_root(
-    server_files_info: Optional[dict[str, Any]] = None
-) -> Optional[str]:
-    if _OIIOArgs.downloaded_root is NOT_SET:
-        _OIIOArgs.downloaded_root = _get_tool_resource_dir(
-            "oiio", server_files_info
-        )
-    return _OIIOArgs.downloaded_root
 
-
-def _fill_ffmpeg_tool_args(
-    tool_name: "FFmpegToolname",
-    addon_settings: Optional[dict[str, Any]] = None,
+def _fill_tool_args(
+    tool_name,
+    addon_settings: Optional[dict[str, Any]] = None, tool_args=None
 ) -> Optional[list[str]]:
-    if tool_name not in _FFmpegArgs.tools:
-        joined_tools = ", ".join([f"'{t}'" for t in _FFmpegArgs.tools])
+    if tool_args is None:
+        tool_args = TOOL_ARGS
+    if tool_name not in tool_args[tool_name]['tools']:
+        joined_tools = ", ".join([f"'{t}'" for t in tool_args[tool_name]['tools']])
         raise ValueError(
             f"Invalid tool name '{tool_name}'. Expected {joined_tools}"
         )
@@ -432,12 +391,12 @@ def _fill_ffmpeg_tool_args(
     if addon_settings is None:
         addon_settings = get_addon_settings()
     platform_name = platform.system().lower()
-    ffmpeg_settings = addon_settings["ffmpeg"]
-    if ffmpeg_settings["use_downloaded"]:
-        if is_ffmpeg_download_needed(addon_settings):
-            download_ffmpeg()
+    tool_settings = addon_settings[tool_name]
+    if tool_settings["use_downloaded"]:
+        if is_tool_download_needed(tool_name, addon_settings):
+            download_tool(tool_name)
 
-        path_parts = [get_downloaded_ffmpeg_root()]
+        path_parts = [get_downloaded_tool_root(tool_name)]
         if platform_name == "windows":
             path_parts.append("bin")
             tool_name = f"{tool_name}.exe"
@@ -446,18 +405,18 @@ def _fill_ffmpeg_tool_args(
         args = [
             os.path.sep.join(path_parts)
         ]
-        if not validate_ffmpeg_args(args):
+        if not validate_tool_args(tool_name, args):
             args = None
-        _FFmpegArgs.tools[tool_name] = args
+        tool_args[tool_name]['tools'][tool_name] = args
         return args
 
-    for custom_args in ffmpeg_settings["custom_args"][tool_name]:
-        if custom_args and validate_ffmpeg_args(custom_args):
-            _FFmpegArgs.tools[tool_name] = custom_args
+    for custom_args in tool_settings["custom_args"][tool_name]:
+        if custom_args and validate_tool_args(tool_name, custom_args):
+            tool_args[tool_name]['tools'][tool_name] = custom_args
             return custom_args
 
     custom_roots = list(
-        ffmpeg_settings
+        tool_settings
         ["custom_roots"]
         [platform_name]
     )
@@ -478,82 +437,15 @@ def _fill_ffmpeg_tool_args(
     for root in filtered_roots:
         tool_path = os.path.join(root, tool_name)
         args = [tool_path]
-        if validate_ffmpeg_args(args):
+        if validate_tool_args(tool_name, args):
             final_args = args
             break
-    _FFmpegArgs.tools[tool_name] = final_args
+    tool_args[tool_name]['tools'][tool_name] = final_args
     return final_args
 
 
-def _fill_oiio_tool_args(
-    tool_name: "OIIOToolName",
-    addon_settings: Optional[dict[str, Any]] = None,
-) -> Optional[list[str]]:
-    if tool_name not in _OIIOArgs.tools:
-        joined_tools = ", ".join([f"'{t}'" for t in _OIIOArgs.tools])
-        raise ValueError(
-            f"Invalid tool name '{tool_name}'. Expected {joined_tools}"
-        )
-
-    if addon_settings is None:
-        addon_settings = get_addon_settings()
-
-    platform_name = platform.system().lower()
-    oiio_settings = addon_settings["oiio"]
-    if oiio_settings["use_downloaded"]:
-        if is_oiio_download_needed(addon_settings):
-            download_oiio()
-
-        path_parts = [get_downloaded_oiio_root()]
-        path_parts.append("bin")
-        if platform_name == "windows":
-            tool_name = f"{tool_name}.exe"
-        path_parts.append(tool_name)
-
-        args = [
-            os.path.sep.join(path_parts)
-        ]
-        if not validate_oiio_args(args):
-            args = None
-        _OIIOArgs.tools[tool_name] = args
-        return args
-
-    for custom_args in oiio_settings["custom_args"][tool_name]:
-        if custom_args and validate_oiio_args(custom_args):
-            _OIIOArgs.tools[tool_name] = custom_args
-            return custom_args
-
-    custom_roots = list(
-        oiio_settings
-        ["custom_roots"]
-        [platform_name]
-    )
-    filtered_roots = []
-    format_data = dict(os.environ.items())
-    for root in custom_roots:
-        if not root:
-            continue
-        try:
-            root = root.format(**format_data)
-        except (ValueError, KeyError):
-            print(f"Failed to format root '{root}'")
-
-        if os.path.exists(root):
-            filtered_roots.append(root)
-
-    final_args = None
-    for root in filtered_roots:
-        tool_path = os.path.join(root, tool_name)
-        args = [tool_path]
-        if validate_oiio_args(args):
-            final_args = args
-            break
-    _OIIOArgs.tools[tool_name] = final_args
-    return final_args
-
-
-def is_ffmpeg_download_needed(
-    addon_settings: Optional[dict[str, Any]] = None
+def is_tool_download_needed(tool_name,
+    addon_settings: Optional[dict[str, Any]] = None, tool_args=None
 ) -> bool:
     """Check if is download needed.
 
@@ -561,56 +453,28 @@ def is_ffmpeg_download_needed(
         bool: Should be config downloaded.
 
     """
-    if _FFmpegArgs.download_needed is not None:
-        return _FFmpegArgs.download_needed
+    if tool_args is None:
+        tool_args = TOOL_ARGS
+    if tool_args[tool_name]['download_needed'] is not None:
+        return tool_args[tool_name]['download_needed']
 
     if addon_settings is None:
         addon_settings = get_addon_settings()
-    ffmpeg_settings = addon_settings["ffmpeg"]
+    tool_settings = addon_settings[tool_name]
     download_needed = False
-    if ffmpeg_settings["use_downloaded"]:
+    if tool_settings["use_downloaded"]:
         # Check what is required by server
-        ffmpeg_root = get_downloaded_ffmpeg_root()
+        tool_root = get_downloaded_tool_root(tool_name)
         progress_info = {}
-        if ffmpeg_root:
+        if tool_root:
             progress_path = os.path.join(
-                ffmpeg_root, DIST_PROGRESS_FILENAME
+                tool_root, DIST_PROGRESS_FILENAME
             )
             progress_info = _read_progress_file(progress_path)
         download_needed = progress_info.get("state") != "done"
 
-    _FFmpegArgs.download_needed = download_needed
-    return _FFmpegArgs.download_needed
-
-
-def is_oiio_download_needed(
-    addon_settings: Optional[dict[str, Any]] = None
-) -> bool:
-    """Check if is download needed.
-
-    Returns:
-        bool: Should be config downloaded.
-
-    """
-    if _OIIOArgs.download_needed is not None:
-        return _OIIOArgs.download_needed
-
-    if addon_settings is None:
-        addon_settings = get_addon_settings()
-    oiio_settings = addon_settings["oiio"]
-
-    download_needed = False
-    if oiio_settings["use_downloaded"]:
-        oiio_root = get_downloaded_oiio_root()
-        progress_info = {}
-        if oiio_root:
-            progress_path = os.path.join(
-                oiio_root, DIST_PROGRESS_FILENAME
-            )
-            progress_info = _read_progress_file(progress_path)
-        download_needed = progress_info.get("state") != "done"
-    _OIIOArgs.download_needed = download_needed
-    return _OIIOArgs.download_needed
+    tool_args[tool_name]['download_needed'] = download_needed
+    return tool_args[tool_name]['download_needed']
 
 
 def _wait_for_other_process(progress_path: str, progress_id: str):
@@ -767,88 +631,57 @@ def _download_file(
     return True
 
 
-def download_ffmpeg(
-    progress: Optional[TransferProgress] = None,
+def download_tool(tool_name,
+    progress: Optional[TransferProgress] = None, tool_args=None
 ):
-    """Download ffmpeg from server.
+    """Download tool from server.
 
     Todos:
         Add safeguard to avoid downloading of the file from multiple
             processes at once.
 
     Args:
+        tool_name (str): Name of the tool to download.
         progress (ayon_api.TransferProgress): Keep track about download.
+        tool_args
 
     """
+    if tool_args is None:
+        tool_args = TOOL_ARGS
 
     files_info = get_server_files_info()
-    file_info = _find_file_info("ffmpeg", files_info)
+    file_info = _find_file_info(tool_name, files_info)
     if file_info is None:
         raise ValueError((
-            "Couldn't find ffmpeg source file for platform '{}'"
-        ).format(platform.system()))
+            f"Couldn't find {tool_name} source file for platform '{platform.system()}'"
+        ))
 
-    dirpath = get_downloaded_ffmpeg_root()
-    log.debug(f"Downloading ffmpeg into: '{dirpath}'")
+    dirpath = get_downloaded_tool_root(tool_name)
+    log.debug(f"Downloading {tool_name} into: '{dirpath}'")
     if not _download_file(file_info, dirpath, progress=progress):
-        log.debug("Other processed already downloaded and extracted ffmpeg.")
+        log.debug(f"Other processed already downloaded and extracted {tool_name}.")
 
-    _FFmpegArgs.download_needed = False
-    _FFmpegArgs.downloaded_root = NOT_SET
-
-
-def download_oiio(progress: Optional[TransferProgress] = None):
-    files_info = get_server_files_info()
-    file_info = _find_file_info("oiio", files_info)
-    if file_info is None:
-        raise ValueError((
-            "Couldn't find OpenImageIO source file for platform '{}'"
-        ).format(platform.system()))
-
-    dirpath = get_downloaded_oiio_root()
-    log.debug("Downloading OIIO into: '%s'", dirpath)
-    if not _download_file(file_info, dirpath, progress=progress):
-        log.debug("Other processed already downloaded and extracted OIIO.")
-
-    _OIIOArgs.download_needed = False
-    _OIIOArgs.downloaded_root = NOT_SET
+    tool_args[tool_name]['download_needed'] = False
+    tool_args[tool_name]['downloaded_root'] = NOT_SET
 
 
-def get_ffmpeg_arguments(
-    tool_name: "FFmpegToolname" = "ffmpeg"
+def get_tool_arguments(
+    tool_name, tool_args=None
 ) -> Optional[list[str]]:
-    """Get arguments to run one of ffmpeg tools.
+    """Get arguments to run one of tool's tools.
 
     Args:
-        tool_name (FFmpegToolname): Name of
+        tool_name: Name of
             tool for which arguments should be returned.
+        tool_args
 
     Returns:
         list[str]: Path to OpenImageIO directory.
 
     """
-    args = _FFmpegArgs.tools.get(tool_name, NOT_SET)
+    if tool_args is None:
+        tool_args = TOOL_ARGS
+    args = tool_args[tool_name]['tools'].get(tool_name, NOT_SET)
     if args is NOT_SET:
-        args = _fill_ffmpeg_tool_args(tool_name)
-    return copy.deepcopy(args)
-
-
-def get_oiio_arguments(
-    tool_name: "OIIOToolName" = "oiiotool"
-) -> Optional[list[str]]:
-    """Get arguments to run one of OpenImageIO tools.
-
-    Possible OIIO tools:
-        oiiotool, maketx, iv, iinfo, igrep, idiff, iconvert
-
-    Args:
-        tool_name (OIIOToolName): Name of OIIO tool.
-
-    Returns:
-        str: Path to zip info file.
-
-    """
-    args = _OIIOArgs.tools.get(tool_name, NOT_SET)
-    if args is NOT_SET:
-        args = _fill_oiio_tool_args(tool_name)
+        args = _fill_tool_args(tool_name, tool_name)
     return copy.deepcopy(args)
