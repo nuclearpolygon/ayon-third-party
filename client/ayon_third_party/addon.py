@@ -7,10 +7,7 @@ from ayon_core.addon import AYONAddon, ITrayAddon
 
 from .constants import ADDON_NAME
 from .version import __version__
-from .utils import (
-    is_ffmpeg_download_needed,
-    is_oiio_download_needed,
-)
+from .utils import is_tool_download_needed
 
 if typing.TYPE_CHECKING:
     from .download_ui import DownloadWindow
@@ -41,15 +38,18 @@ class ThirdPartyDistAddon(AYONAddon, ITrayAddon):
         pass
 
     def tray_start(self) -> None:
-        download_ffmpeg = is_ffmpeg_download_needed()
-        download_oiio = is_oiio_download_needed()
+        download_ffmpeg = is_tool_download_needed('ffmpeg')
+        download_oiio = is_tool_download_needed('oiio')
         if not download_oiio and not download_ffmpeg:
             return
 
         from .download_ui import show_download_window
 
         download_window = show_download_window(
-            download_ffmpeg, download_oiio
+            {
+                'ffmpeg': download_ffmpeg,
+                'oiio': download_oiio
+            }
         )
         download_window.finished.connect(self._on_download_finish)
         download_window.start()

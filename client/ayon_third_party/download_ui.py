@@ -12,10 +12,7 @@ from ayon_api import TransferProgress
 
 from ayon_core import style
 
-from .utils import (
-    download_ffmpeg,
-    download_oiio,
-)
+from .utils import download_tool
 
 
 @dataclass
@@ -25,10 +22,10 @@ class ErrorInfo:
 
 
 class DownloadItem:
-    def __init__(self, title: str, func: Callable):
+    def __init__(self, title: str, func: Callable, *args, **kwargs):
         self._id = uuid.uuid4().hex
         progress = TransferProgress()
-        self._func = partial(func, progress)
+        self._func = partial(func, title, progress, *args, **kwargs)
         self.title = title
         self.progress = progress
         self._thread = None
@@ -89,13 +86,11 @@ class DownloadItem:
 
 
 class DownloadController:
-    def __init__(self, ffmpeg: bool, oiio: bool):
+    def __init__(self, tools: dict[str, bool]):
         items = []
-        if ffmpeg:
-            items.append(DownloadItem("FFmpeg", download_ffmpeg))
-
-        if oiio:
-            items.append(DownloadItem("OpenImageIO", download_oiio))
+        for tool, need_download in tools.items():
+            if need_download:
+                items.append(DownloadItem(tool, download_tool))
         self._items = items
         self._items_by_id = {
             item.id: item
@@ -285,11 +280,10 @@ class DownloadWindow(QtWidgets.QWidget):
 
 
 def show_download_window(
-    ffmpeg: bool,
-    oiio: bool,
+    tools: dict[str, bool],
     parent: Optional[QtWidgets.QWidget] = None,
 ) -> DownloadWindow:
-    controller = DownloadController(ffmpeg, oiio)
+    controller = DownloadController(tools)
     window = DownloadWindow(controller, parent=parent)
     window.show()
     window.start()

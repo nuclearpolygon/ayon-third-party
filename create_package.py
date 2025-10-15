@@ -40,52 +40,54 @@ from typing import Optional, Iterable, Pattern, Union, List, Tuple
 import package
 
 DISTRIBUTE_SOURCE_URL: str = "https://distribute.ynput.io/thirdparty"
-FFMPEG_SOURCES = {
-    "windows": {
-        "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-windows.tar.xz",
-        "checksum": (
-            "3d2b824136748319cc11d6d2cd99e932338ed50d851818e7b4069cd92e19992d"
-        ),
-        "checksum_algorithm": "sha256",
+SOURCES = {
+    'ffmpeg': {
+        "windows": {
+            "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-windows.tar.xz",
+            "checksum": (
+                "3d2b824136748319cc11d6d2cd99e932338ed50d851818e7b4069cd92e19992d"
+            ),
+            "checksum_algorithm": "sha256",
+        },
+        "linux": {
+            "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-linux.tar.xz",
+            "checksum": (
+                "ec85a3245bcda68379a356a3a8879af272f51297cb8ff9067dc82a0ae27b80d6"
+            ),
+            "checksum_algorithm": "sha256",
+        },
+        "darwin": {
+            "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-macos-intel.tar.xz",
+            "checksum": (
+                "4ed7a974a77ff2766f1e4e6abf08de351c9ce41b594def5c8ba4da315c5ce655"
+            ),
+            "checksum_algorithm": "sha256",
+        }
     },
-    "linux": {
-        "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-linux.tar.xz",
-        "checksum": (
-            "ec85a3245bcda68379a356a3a8879af272f51297cb8ff9067dc82a0ae27b80d6"
-        ),
-        "checksum_algorithm": "sha256",
-    },
-    "darwin": {
-        "url": f"{DISTRIBUTE_SOURCE_URL}/ffmpeg-7.1-macos-intel.tar.xz",
-        "checksum": (
-            "4ed7a974a77ff2766f1e4e6abf08de351c9ce41b594def5c8ba4da315c5ce655"
-        ),
-        "checksum_algorithm": "sha256",
-    }
-}
-OIIO_SOURCES = {
-    "windows": {
-        "url": f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-windows.zip",
-        "checksum": (
-            "83e412e917f2f778df7a1accd5e49120b8d2e0f43238e5348ab37b9e29ac7d9b"
-        ),
-        "checksum_algorithm": "sha256",
-    },
-    "linux": {
-        "url": f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-rocky8.tar.gz",
-        "checksum": (
-            "bc8b24c5d072eb59711590b81ae22de033e59fcd82b09196bbfcb29086e742e9"
-        ),
-        "checksum_algorithm": "sha256",
-    },
-    "darwin": {
-        "url": (
-            f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-macos_x86_64.tgz"
-        ),
-        "checksum": (
-            "cf588fadebfb1771b9c101b4352af3236309b5c8457f2c59c7fc116cb77cfa11"
-        ),
-        "checksum_algorithm": "sha256",
+    'oiio': {
+        "windows": {
+            "url": f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-windows.zip",
+            "checksum": (
+                "83e412e917f2f778df7a1accd5e49120b8d2e0f43238e5348ab37b9e29ac7d9b"
+            ),
+            "checksum_algorithm": "sha256",
+        },
+        "linux": {
+            "url": f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-rocky8.tar.gz",
+            "checksum": (
+                "bc8b24c5d072eb59711590b81ae22de033e59fcd82b09196bbfcb29086e742e9"
+            ),
+            "checksum_algorithm": "sha256",
+        },
+        "darwin": {
+            "url": (
+                f"{DISTRIBUTE_SOURCE_URL}/openimageio-v3.0.6.1-macos_x86_64.tgz"
+            ),
+            "checksum": (
+                "cf588fadebfb1771b9c101b4352af3236309b5c8457f2c59c7fc116cb77cfa11"
+            ),
+            "checksum_algorithm": "sha256",
+        }
     }
 }
 
@@ -173,84 +175,44 @@ def calculate_file_checksum(filepath, hash_algorithm, chunk_size=10000):
     return hash_obj.hexdigest()
 
 
-def download_ffmpeg_archive(downloads_dir: str, log: logging.Logger):
+def download_archives(downloads_dir: str, log: logging.Logger):
     archive_files_info = []
-    for platform_name, platform_info in FFMPEG_SOURCES.items():
-        src_url: str = platform_info["url"]
-        filename: str = src_url.split("/")[-1]
-        archive_path: str = os.path.join(downloads_dir, filename)
-        checksum: str = platform_info["checksum"]
-        checksum_algorithm: str = platform_info["checksum_algorithm"]
-        archive_files_info.append({
-            "name": "ffmpeg",
-            "filename": filename,
-            "checksum": checksum,
-            "checksum_algorithm": checksum_algorithm,
-            "platform": platform_name,
-        })
-        if os.path.exists(archive_path):
-            file_checksum: str = calculate_file_checksum(
-                archive_path, checksum_algorithm)
-            if checksum == file_checksum:
-                log.debug(f"FFmpeg archive from {src_url} already exists")
-                continue
-            os.remove(archive_path)
+    for tool, info in SOURCES.items():
+        for platform_name, platform_info in info.items():
+            src_url: str = platform_info["url"]
+            filename: str = src_url.split("/")[-1]
+            archive_path: str = os.path.join(downloads_dir, filename)
+            checksum: str = platform_info["checksum"]
+            checksum_algorithm: str = platform_info["checksum_algorithm"]
+            archive_files_info.append({
+                "name": tool,
+                "filename": filename,
+                "checksum": checksum,
+                "checksum_algorithm": checksum_algorithm,
+                "platform": platform_name
+            })
+            if os.path.exists(archive_path):
+                file_checksum: str = calculate_file_checksum(
+                    archive_path, checksum_algorithm)
+                if checksum == file_checksum:
+                    log.debug(f"Tool archive from {src_url} already exists")
+                    continue
+                os.remove(archive_path)
 
-        log.debug(f"FFmpeg archive from {src_url} -> {archive_path}")
+            log.debug(f"Tool archive from {src_url} -> {archive_path}")
 
-        log.info("FFmpeg archive download - started")
-        urllib.request.urlretrieve(src_url, archive_path)
-        log.info("FFmpeg archive download - finished")
+            log.info("Tool archive download - started")
+            urllib.request.urlretrieve(src_url, archive_path)
+            log.info("Tool archive download - finished")
 
-        file_checksum = calculate_file_checksum(
-            archive_path, checksum_algorithm)
-
-        if checksum != file_checksum:
-            raise Exception(
-                f"FFmpeg archive checksum mismatch:"
-                f" {file_checksum} != {checksum}"
-            )
-
-    return archive_files_info
-
-
-def download_oiio_archive(downloads_dir: str, log: logging.Logger):
-    archive_files_info = []
-    for platform_name, platform_info in OIIO_SOURCES.items():
-        src_url: str = platform_info["url"]
-        filename: str = src_url.split("/")[-1]
-        archive_path: str = os.path.join(downloads_dir, filename)
-        checksum: str = platform_info["checksum"]
-        checksum_algorithm: str = platform_info["checksum_algorithm"]
-        archive_files_info.append({
-            "name": "oiio",
-            "filename": filename,
-            "checksum": checksum,
-            "checksum_algorithm": checksum_algorithm,
-            "platform": platform_name
-        })
-        if os.path.exists(archive_path):
             file_checksum = calculate_file_checksum(
                 archive_path, checksum_algorithm)
-            if checksum == file_checksum:
-                log.debug(f"OIIO archive from {src_url} already exists")
-                continue
-            os.remove(archive_path)
-        log.debug(f"OIIO archive from {src_url} -> {archive_path}")
 
-        log.info("OIIO archive download - started: %s", src_url)
-        urllib.request.urlretrieve(src_url, archive_path)
-        log.info(
-            "OIIO archive download - finished: %s", archive_path)
-
-        file_checksum = calculate_file_checksum(
-            archive_path, checksum_algorithm
-        )
-        if file_checksum != checksum:
-            raise Exception(
-                f"OIIO archive checksum mismatch:"
-                f" {file_checksum} != {checksum}"
-            )
+            if checksum != file_checksum:
+                raise Exception(
+                    f"{tool} archive checksum mismatch:"
+                    f" {file_checksum} != {checksum}"
+                )
 
     return archive_files_info
 
@@ -552,9 +514,7 @@ def main(
     downloads_dir = os.path.join(CURRENT_ROOT, "downloads")
     os.makedirs(downloads_dir, exist_ok=True)
 
-    ffmpeg_files_info = download_ffmpeg_archive(downloads_dir, log)
-    oiio_files_info = download_oiio_archive(downloads_dir, log)
-    files_info = ffmpeg_files_info + oiio_files_info
+    files_info = download_archives(downloads_dir, log)
 
     files_info_stream = io.BytesIO(json.dumps(files_info).encode())
 

@@ -15,7 +15,7 @@ class ToolInfo(TypedDict):
 
 
 class ToolDownloadInfo(TypedDict):
-    name: Literal["ffmpeg", "oiio"]
+    name: str
     filename: str
     checksum: str
     checksum_algorithm: str
