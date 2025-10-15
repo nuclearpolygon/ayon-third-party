@@ -391,7 +391,9 @@ def _fill_tool_args(
     if addon_settings is None:
         addon_settings = get_addon_settings()
     platform_name = platform.system().lower()
-    tool_settings = addon_settings[tool_name]
+    tool_settings = addon_settings.get(tool_name)
+    if not tool_settings:
+        return []
     if tool_settings["use_downloaded"]:
         if is_tool_download_needed(tool_name, addon_settings):
             download_tool(tool_name)
@@ -460,9 +462,9 @@ def is_tool_download_needed(tool_name,
 
     if addon_settings is None:
         addon_settings = get_addon_settings()
-    tool_settings = addon_settings[tool_name]
+    tool_settings = addon_settings.get(tool_name, {})
     download_needed = False
-    if tool_settings["use_downloaded"]:
+    if tool_settings.get("use_downloaded", True):
         # Check what is required by server
         tool_root = get_downloaded_tool_root(tool_name)
         progress_info = {}
